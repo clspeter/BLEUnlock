@@ -40,7 +40,13 @@ final class AgentShield {
     private var screenObserver: NSObjectProtocol?
     private var spaceObserver: NSObjectProtocol?
 
-    private static let background = NSColor(calibratedRed: 0.04, green: 0.06, blue: 0.12, alpha: 1)
+    /// Not fully opaque on purpose: WindowServer marks windows under a fully
+    /// opaque window as occluded, and Chromium/Electron then hide the page
+    /// (visibilityState "hidden", no painting, no requestAnimationFrame), so
+    /// screenshots freeze and animation-driven UI such as modal close hangs.
+    /// Any alpha below 1 keeps the windows underneath visible to occlusion;
+    /// 0.995 lets through at most about 1/255 of what is beneath.
+    private static let background = NSColor(calibratedRed: 0.04, green: 0.06, blue: 0.12, alpha: 0.995)
     private static let reconfigurationCallback: CGDisplayReconfigurationCallBack = { _, flags, info in
         guard !flags.contains(.beginConfigurationFlag), let info = info else { return }
         let shield = Unmanaged<AgentShield>.fromOpaque(info).takeUnretainedValue()
@@ -118,7 +124,7 @@ final class AgentShield {
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         window.animationBehavior = .none
         window.hasShadow = false
-        window.isOpaque = true
+        window.isOpaque = false
         window.backgroundColor = Self.background
         window.setFrame(screen.frame, display: false)
 

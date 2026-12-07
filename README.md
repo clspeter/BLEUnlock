@@ -196,7 +196,7 @@ When it is on and your device goes away while the screen is unlocked, BLEUnlock 
 
 Shield styles (menu *Agent Mode*, or `style`):
 
-- **Privacy Overlay** (default): a dark window with one short line of text on every display. It is excluded from screenshots and screen recording, so the agent still sees the desktop, and it never takes focus or intercepts clicks. The text can be changed with `defaults write com.github.Skyearn.BLEUnlock agentShieldText "…"`.
+- **Privacy Overlay** (default): a dark window with one short line of text on every display. It is excluded from screenshots and screen recording, so the agent still sees the desktop, and it never takes focus or intercepts clicks. Its alpha is 0.995 (at most about 1/255 of the content beneath shows through) so macOS does not treat the windows underneath as occluded; with a fully opaque overlay, Chromium/Electron apps stop painting and running animations, which freezes their screenshots and hangs animated UI such as closing dialogs. The text can be changed with `defaults write com.github.Skyearn.BLEUnlock agentShieldText "…"`.
 - **Blackout**: display gamma is set to zero, so the screens look off. Screenshots are unaffected because gamma is applied after capture.
 
 Input from real hardware (including Karabiner-Elements' virtual keyboard) is treated as a person; events synthesized by other processes are treated as the agent and reset the idle timer. Input that a tool delivers directly to an app (for example Orca's background input) is invisible to the guard, so such agents should call `ping` while working. Agent Mode needs *Input Monitoring* permission for the event tap in addition to Accessibility; without it, BLEUnlock locks as usual instead of shielding.

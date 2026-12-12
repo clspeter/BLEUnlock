@@ -2997,12 +2997,16 @@ extension AppDelegate: AgentModeHost {
                 os_log("Login field timeout", log: agentUnlockLog, type: .default)
                 return
             }
-            guard self.agentDisplayAwake, let field = LoginPasswordField() else {
+            guard self.agentDisplayAwake, let field = LoginPasswordField(),
+                  let caret = field.focusedCaret() else {
                 self.waitForLoginField(generation: generation, deadline: deadline)
                 return
             }
             let wake = self.lastWakeAt
-            guard let password = self.fetchPassword(), DispatchTime.now() < deadline else { return }
+            guard caret == 0, let password = self.fetchPassword(), DispatchTime.now() < deadline else {
+                os_log("Submission withheld", log: agentUnlockLog, type: .default)
+                return
+            }
             PasswordKeystrokes.system.enterOnce(password, focusedCaret: { [weak self] in
                 guard let self, generation == self.agentUnlockGeneration, self.agentMode.isUnlocking,
                       self.lastWakeAt == wake, self.agentDisplayAwake,

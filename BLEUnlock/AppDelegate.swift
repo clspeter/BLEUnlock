@@ -3,6 +3,7 @@ import CoreGraphics
 import ServiceManagement
 import UserNotifications
 import IOBluetooth
+import os
 
 func t(_ key: String) -> String {
     return NSLocalizedString(key, comment: "")
@@ -22,6 +23,7 @@ private let signalLossLockDisabledTag = -1
 private let pauseNowPlayingNoticeShownKey = "pauseNowPlayingNoticeShown"
 private let autoCheckUpdatesKey = "autoCheckUpdates"
 private let legacyBundleIDMigrationKey = "legacyBundleIDMigrationComplete"
+private let agentUnlockLog = OSLog(subsystem: Bundle.main.bundleIdentifier ?? currentAppBundleIdentifier, category: "AgentUnlock")
 
 private enum AppNotificationKind: String {
     case lock
@@ -2976,6 +2978,7 @@ extension AppDelegate: AgentModeHost {
         cancelUnlockTimers()
         agentUnlockGeneration += 1
         guard checkAccessibility(showPrompt: false) else { return }
+        os_log("Waiting for login password field", log: agentUnlockLog, type: .default)
         wakeDisplay()
         waitForLoginField(generation: agentUnlockGeneration, deadline: .now() + 5)
     }
@@ -2989,7 +2992,11 @@ extension AppDelegate: AgentModeHost {
     private func waitForLoginField(generation: Int, deadline: DispatchTime) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, generation == self.agentUnlockGeneration, self.agentMode.isUnlocking,
-                  self.isScreenLocked(), DispatchTime.now() < deadline else { return }
+                  self.isScreenLocked() else { return }
+            guard DispatchTime.now() < deadline else {
+                os_log("Login field timeout", log: agentUnlockLog, type: .default)
+                return
+            }
             guard self.agentDisplayAwake, let field = LoginPasswordField() else {
                 self.waitForLoginField(generation: generation, deadline: deadline)
                 return
@@ -3002,7 +3009,12 @@ extension AppDelegate: AgentModeHost {
                       let caret = field.focusedCaret(), self.isScreenLocked() else { return nil }
                 return caret
             }, completion: { [weak self] submitted in
-                if submitted { self?.unlockedAt = Date().timeIntervalSince1970 }
+                guard submitted else {
+                    os_log("Submission withheld", log: agentUnlockLog, type: .default)
+                    return
+                }
+                self?.unlockedAt = Date().timeIntervalSince1970
+                os_log("Return posted", log: agentUnlockLog, type: .default)
             })
         }
     }

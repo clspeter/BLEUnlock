@@ -1667,28 +1667,8 @@ struct DeviceMenuItemView {
     }
 
     func fakeKeyStrokes(_ string: String) {
-        let src = CGEventSource(stateID: .hidSystemState)
-        // Send 20 characters per keyboard event. That seems to be the limit.
-        let PER = 20
-        let uniCharCount = string.utf16.count
-        var strIndex = string.utf16.startIndex
-        for offset in stride(from: 0, to: uniCharCount, by: PER) {
-            let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
-            let len = offset + PER < uniCharCount ? PER : uniCharCount - offset
-            let buffer = UnsafeMutablePointer<UniChar>.allocate(capacity: len)
-            for i in 0..<len {
-                buffer[i] = string.utf16[strIndex]
-                strIndex = string.utf16.index(after: strIndex)
-            }
-            pressEvent?.keyboardSetUnicodeString(stringLength: len, unicodeString: buffer)
-            pressEvent?.post(tap: .cghidEventTap)
-            CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false)?.post(tap: .cghidEventTap)
-            buffer.deallocate()
-        }
-        
-        // Return key
-        CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: false)?.post(tap: .cghidEventTap)
+        let keys = PasswordKeystrokes.system
+        if keys.typeText(string) { keys.pressReturn() }
     }
 
     func sendEscapeKey() {

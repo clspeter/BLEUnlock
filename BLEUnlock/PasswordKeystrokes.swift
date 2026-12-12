@@ -15,6 +15,8 @@ struct PasswordKeystrokes {
         if let text {
             down.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text.baseAddress!)
         }
+        down.flags = []
+        up.flags = []
         post(down)
         post(up)
         return true
@@ -41,4 +43,46 @@ struct PasswordKeystrokes {
 
     @discardableResult
     func pressReturn() -> Bool { send(36) }
+
+    func enterOnce(_ text: String, focusedCaret: @escaping () -> Int?, completion: @escaping (Bool) -> Void) {
+        guard !text.isEmpty, !text.contains(where: { $0.isNewline }),
+              focusedCaret() == 0, typeText(text) else { completion(false); return }
+        let expected = text.utf16.count
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            completion(focusedCaret() == expected && pressReturn())
+        }
+    }
+}
+
+struct LoginPasswordField {
+    private let element: AXUIElement
+
+    private static func read(_ name: String, from element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    init?() {
+        guard let value = Self.read(kAXFocusedUIElementAttribute, from: AXUIElementCreateSystemWide()),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let field = value as! AXUIElement
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(field, &pid) == .success,
+              NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.loginwindow",
+              Self.read(kAXRoleAttribute, from: field) as? String == kAXTextFieldRole,
+              Self.read(kAXSubroleAttribute, from: field) as? String == kAXSecureTextFieldSubrole,
+              Self.read(kAXEnabledAttribute, from: field) as? Bool == true else { return nil }
+        element = field
+    }
+
+    func focusedCaret() -> Int? {
+        guard let value = Self.read(kAXSelectedTextRangeAttribute, from: element),
+              CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(value as! AXValue, .cfRange, &range),
+              range.length == 0, range.location >= 0,
+              let current = LoginPasswordField(), CFEqual(current.element, element) else { return nil }
+        return range.location
+    }
 }

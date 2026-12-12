@@ -176,6 +176,7 @@ struct DeviceMenuItemView {
     var triggerWatchUnlockMenuItem: NSMenuItem?
     let agentMenu = NSMenu()
     lazy var agentMode = AgentModeController(prefs: prefs)
+    private var agentUnlockGeneration = 0
     /// Serial queue for ServiceManagement XPC calls to avoid concurrent smd requests.
     let smdQueue = DispatchQueue(label: "com.github.Skyearn.BLEUnlock.smd")
     let prefs = UserDefaults.standard
@@ -1707,6 +1708,7 @@ struct DeviceMenuItemView {
     }
     
     func tryUnlockScreen(retryCount: Int = 0, device: UUID? = nil, deviceRSSI: Int? = nil) {
+        guard !agentMode.isUnlocking else { return }
         guard !manualLock else { return }
         guard ble.presence else { return }
         guard ble.hasStableUnlockEvidence() else { return }
@@ -2971,26 +2973,37 @@ extension AppDelegate: AgentModeHost {
     }
 
     func agentUnlockWithPassword() {
-        guard checkAccessibility(showPrompt: false), let password = fetchPassword() else { return }
+        cancelUnlockTimers()
+        agentUnlockGeneration += 1
+        guard checkAccessibility(showPrompt: false) else { return }
         wakeDisplay()
-        agentTypePassword(password, attempt: 0)
+        waitForLoginField(generation: agentUnlockGeneration, deadline: .now() + 5)
     }
 
-    /// Same keystroke path as the proximity unlock, with one retry for a
-    /// login window that was not ready yet. The machine times out the attempt.
-    private func agentTypePassword(_ password: String, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self = self, self.agentMode.isUnlocking, self.isScreenLocked() else { return }
-            if self.inScreensaver {
-                self.sendEscapeKey()
+    private var agentDisplayAwake: Bool {
+        let display = CGMainDisplayID()
+        return !displaySleep && display != kCGNullDirectDisplay && CGDisplayIsActive(display) != 0
+            && CGDisplayIsAsleep(display) == 0
+    }
+
+    private func waitForLoginField(generation: Int, deadline: DispatchTime) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, generation == self.agentUnlockGeneration, self.agentMode.isUnlocking,
+                  self.isScreenLocked(), DispatchTime.now() < deadline else { return }
+            guard self.agentDisplayAwake, let field = LoginPasswordField() else {
+                self.waitForLoginField(generation: generation, deadline: deadline)
+                return
             }
-            self.unlockedAt = Date().timeIntervalSince1970
-            self.fakeKeyStrokes(password)
-            guard attempt == 0 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self = self, self.agentMode.isUnlocking, self.isScreenLocked() else { return }
-                self.agentTypePassword(password, attempt: attempt + 1)
-            }
+            let wake = self.lastWakeAt
+            guard let password = self.fetchPassword(), DispatchTime.now() < deadline else { return }
+            PasswordKeystrokes.system.enterOnce(password, focusedCaret: { [weak self] in
+                guard let self, generation == self.agentUnlockGeneration, self.agentMode.isUnlocking,
+                      self.lastWakeAt == wake, self.agentDisplayAwake,
+                      let caret = field.focusedCaret(), self.isScreenLocked() else { return nil }
+                return caret
+            }, completion: { [weak self] submitted in
+                if submitted { self?.unlockedAt = Date().timeIntervalSince1970 }
+            })
         }
     }
 

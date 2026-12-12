@@ -22,7 +22,7 @@ struct PasswordKeystrokes {
         return true
     }
 
-    func typeText(_ text: String) -> Bool {
+    func typeText(_ text: String, beforeNextChunk: () -> Bool = { true }) -> Bool {
         withUnsafeTemporaryAllocation(of: UniChar.self, capacity: 20) { buffer in
             var count = 0
             func flush() -> Bool {
@@ -32,7 +32,7 @@ struct PasswordKeystrokes {
             }
             for unit in text.utf16 {
                 if count == buffer.count || (count == buffer.count - 1 && UTF16.isLeadSurrogate(unit)) {
-                    guard flush() else { return false }
+                    guard flush(), beforeNextChunk() else { return false }
                 }
                 buffer[count] = unit
                 count += 1
@@ -46,7 +46,11 @@ struct PasswordKeystrokes {
 
     func enterOnce(_ text: String, focusedCaret: @escaping () -> Int?, completion: @escaping (Bool) -> Void) {
         guard !text.isEmpty, !text.contains(where: { $0.isNewline }),
-              focusedCaret() == 0, typeText(text) else { completion(false); return }
+              focusedCaret() == 0,
+              typeText(text, beforeNextChunk: { focusedCaret() != nil }) else {
+            completion(false)
+            return
+        }
         let expected = text.utf16.count
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             completion(focusedCaret() == expected && pressReturn())

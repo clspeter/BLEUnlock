@@ -33,8 +33,8 @@ checkInput("neutral", flags: [])
 checkInput("inherited Control+Command", flags: CGEventFlags(rawValue: 0x20140000))
 
 func checkSubmission(_ label: String, input: String = sample, initial: Int? = 0,
-                     after: Int?, expectText: Bool, expectReturn: Bool) {
-    var textPosted = false
+                     after: Int?, expectedChunks: Int, expectReturn: Bool) {
+    var chunks = 0
     var returns = 0
     var submitted: Bool?
     let keys = PasswordKeystrokes(makeEvent: { key, down in
@@ -47,26 +47,27 @@ func checkSubmission(_ label: String, input: String = sample, initial: Int? = 0,
         if event.getIntegerValueField(.keyboardEventKeycode) == 36 {
             returns += 1
         } else {
-            textPosted = true
+            chunks += 1
         }
     })
-    keys.enterOnce(input, focusedCaret: { textPosted ? after : initial }, completion: { submitted = $0 })
+    keys.enterOnce(input, focusedCaret: { chunks == 0 ? initial : after }, completion: { submitted = $0 })
     let limit = Date().addingTimeInterval(2)
     while submitted == nil && Date() < limit {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
-    guard submitted == expectReturn, textPosted == expectText, returns == (expectReturn ? 1 : 0) else {
-        print("FAIL \(label): text posted=\(textPosted), returns=\(returns), submitted=\(String(describing: submitted))")
+    guard submitted == expectReturn, chunks == expectedChunks, returns == (expectReturn ? 1 : 0) else {
+        print("FAIL \(label): chunks=\(chunks), returns=\(returns), submitted=\(String(describing: submitted))")
         exit(1)
     }
-    print("PASS \(label): text posted=\(textPosted), returns=\(returns)")
+    print("PASS \(label): chunks=\(chunks), returns=\(returns)")
 }
 
-checkSubmission("complete", after: 27, expectText: true, expectReturn: true)
-checkSubmission("lost focus", after: nil, expectText: true, expectReturn: false)
-checkSubmission("dropped text", after: 0, expectText: true, expectReturn: false)
-checkSubmission("partial input", after: 19, expectText: true, expectReturn: false)
-checkSubmission("unavailable caret", initial: nil, after: nil, expectText: false, expectReturn: false)
-checkSubmission("prefilled", initial: 1, after: nil, expectText: false, expectReturn: false)
-checkSubmission("empty", input: "", after: 0, expectText: false, expectReturn: false)
-checkSubmission("newline", input: "a\rb", after: 3, expectText: false, expectReturn: false)
+checkSubmission("complete", after: 27, expectedChunks: 2, expectReturn: true)
+checkSubmission("lost focus between chunks", after: nil, expectedChunks: 1, expectReturn: false)
+checkSubmission("lost focus before Return", input: "sample", after: nil, expectedChunks: 1, expectReturn: false)
+checkSubmission("dropped text", after: 0, expectedChunks: 2, expectReturn: false)
+checkSubmission("partial input", after: 19, expectedChunks: 2, expectReturn: false)
+checkSubmission("unavailable caret", initial: nil, after: nil, expectedChunks: 0, expectReturn: false)
+checkSubmission("caret after existing text", initial: 1, after: nil, expectedChunks: 0, expectReturn: false)
+checkSubmission("empty", input: "", after: 0, expectedChunks: 0, expectReturn: false)
+checkSubmission("newline", input: "a\rb", after: 3, expectedChunks: 0, expectReturn: false)
